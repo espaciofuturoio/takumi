@@ -53,6 +53,7 @@ mod palette;
 mod path;
 mod pipeline;
 mod pixmap;
+mod projection;
 /// Main image renderer and viewport management
 mod render;
 #[cfg(all(test, feature = "pages"))]
