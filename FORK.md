@@ -90,6 +90,15 @@ the lines the patches change in upstream-owned files; EF Sync logs it on every r
   test (cf362dac, 2026-11-12) rewrites `paint-nodes.json` unformatted, which made the gate report
   changed goldens (the "release failed" issues of 2026-11-12 and 11-13).
 
+- **2026-12-05, upstream `312d6496`**: EF Sync had been blocked since 2026-11-19 on
+  `takumi-core/src/style/properties/transform.rs` (upstream kept specified angles and moved to a
+  `Transform` with its own geometry types). Resolved by keeping upstream's file and re-adding our
+  one `Transform::ThreeD` variant and its arms. Upstream also dropped `tiny-skia`: the projection
+  stage now resamples on `takumi-raster`'s own `Pixmap` (`takumi-raster/src/projection.rs`, two
+  lines). Upstream's new rasteriser (Skia-style analytic AA) moved the antialiasing of our 8 3D
+  goldens; against the previous ones they differ by 28, 62, 225 and 29 pixels of ~756 000
+  (0 at 12 % fuzz), so they were regenerated, not edited. Tests: 3 100 passed, 0 failed, 1 ignored on hel2.
+
 ### 3D limits (by design, not bugs)
 
 - No `transform-style: preserve-3d`. Each element is flattened into its parent, as with
@@ -151,9 +160,12 @@ slower than the addon.
    rebases `espaciofuturo` onto it (`--force-with-lease`). Nothing to do when upstream did not move.
    It logs the patch surface first (`scripts/ef-patch-surface.sh`).
 2. It then calls EF Release on the rebased commit: tests, builds, publishes `-ef.<n+1>`.
-3. On a rebase conflict it opens an issue on this fork (label `ef-sync`) listing the conflicting
-   files; on a test/build failure it opens one with the run link. `espaciofuturo` may then sit
-   rebased but unreleased; consumers only ever pin a release tag.
+3. On a rebase conflict it reports on this fork (label `ef-sync`) listing the conflicting files;
+   on a test/build failure it reports with the run link. **One issue per failure streak**
+   (`scripts/ef-issue.sh`, proof: `bash scripts/ef-issue-test.sh`): the report comments on the
+   open `ef-sync` issue and opens one only when none is open; the first green run, with the tip
+   released, closes it. `espaciofuturo` may sit rebased but unreleased; consumers only ever pin a
+   release tag.
 
 By hand (also the fix for a conflict):
 
