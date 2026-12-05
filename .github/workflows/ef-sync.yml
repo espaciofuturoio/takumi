@@ -1,7 +1,8 @@
 name: EF Sync
 
 # Daily (09:17 UTC): mirror upstream master, rebase our patches onto it, test, release `-ef.<n>`.
-# On a conflict or a failure it opens an issue on this fork (never upstream). FORK.md "Sync".
+# On a conflict or a failure it comments on the one open `ef-sync` issue of this fork, opening it
+# only when none is open (never upstream); a green run closes it. FORK.md "Sync".
 
 on:
   schedule:
@@ -19,11 +20,12 @@ concurrency:
 jobs:
   rebase:
     name: Rebase onto upstream
-    # GitHub-hosted: public fork, standard runners free; no self-hosted on public repos — owner 2026-11-22
+    # GitHub-hosted by the owner's decision, 2026-12-05: «lo dejamos en GitHub y medimos si se pasa del mínimo»
     runs-on: ubuntu-latest
     outputs:
       changed: ${{ steps.sync.outputs.changed }}
       sha: ${{ steps.sync.outputs.sha }}
+      released: ${{ steps.released.outputs.released }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,27 +49,37 @@ jobs:
           echo "status=$status" >> "$GITHUB_OUTPUT"
           exit "$status"
 
-      - name: Open an issue
+      - name: Is the tip released
+        id: released
+        run: |
+          if git tag --points-at HEAD | grep -Eq '^v.+-ef\.[0-9]+$'; then
+            echo "released=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "released=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Report on the open issue
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           {
+            echo "$(date -u +%F): EF Sync could not rebase \`espaciofuturo\` onto upstream master."
+            echo
             if [ -s "$RUNNER_TEMP/conflicts.txt" ]; then
-              echo "Rebasing \`espaciofuturo\` onto upstream master conflicts. Files:"
+              echo "Conflicting files:"
               echo; echo '```'; cat "$RUNNER_TEMP/conflicts.txt"; echo '```'
             else
-              echo "EF Sync failed before testing. Log tail:"
+              echo "It failed before testing. Log tail:"
               echo; echo '```'; tail -40 "$RUNNER_TEMP/sync.log"; echo '```'
               echo
               echo "A \`refusing to allow ... workflow\` error means upstream edited .github/workflows: run \`bash scripts/ef-sync.sh --push\` by hand or set EF_SYNC_TOKEN (FORK.md)."
             fi
             echo; echo "Run: $RUN_URL"
-            echo; echo "Resolve by hand: FORK.md \"Sync\". Close this issue once \`espaciofuturo\` is rebased and released."
-          } > body.md
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "EF Sync blocked $(date -u +%F)" --body-file body.md --label ef-sync \
-            || gh issue create --repo "$GITHUB_REPOSITORY" --title "EF Sync blocked $(date -u +%F)" --body-file body.md
+            echo; echo "Resolve by hand: FORK.md \"Sync\". This issue closes by itself on the next green run."
+          } > "$RUNNER_TEMP/body.md"
+          bash scripts/ef-issue.sh report "EF Sync blocked (since $(date -u +%F))" "$RUNNER_TEMP/body.md"
 
   release:
     name: Test and release
@@ -82,14 +94,41 @@ jobs:
     name: Report release failure
     needs: [rebase, release]
     if: failure() && needs.rebase.result == 'success'
-    # GitHub-hosted: public fork, standard runners free; no self-hosted on public repos — owner 2026-11-22
+    # GitHub-hosted by the owner's decision, 2026-12-05: «lo dejamos en GitHub y medimos si se pasa del mínimo»
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: espaciofuturo
+          sparse-checkout: scripts
+          persist-credentials: false
       - env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SHA: ${{ needs.rebase.outputs.sha }}
         run: |
-          printf 'The rebased `espaciofuturo` (%s) failed its tests or build; no release was cut.\n\nRun: %s\n' "$SHA" "$RUN_URL" > body.md
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "EF Sync: release failed $(date -u +%F)" --body-file body.md --label ef-sync \
-            || gh issue create --repo "$GITHUB_REPOSITORY" --title "EF Sync: release failed $(date -u +%F)" --body-file body.md
+          printf '%s: the rebased `espaciofuturo` (%s) failed its tests or build; no release was cut.\n\nRun: %s\n\nThis issue closes by itself on the next green run.\n' "$(date -u +%F)" "$SHA" "$RUN_URL" > "$RUNNER_TEMP/body.md"
+          bash scripts/ef-issue.sh report "EF Sync: release failed (since $(date -u +%F))" "$RUNNER_TEMP/body.md"
+
+  # A green run closes the streak's issue: the rebase worked and the tip is released (either this
+  # run released it, or the tip was already tagged). An unreleased tip keeps the issue open.
+  resolve:
+    name: Close the open issue
+    needs: [rebase, release]
+    if: >-
+      always() && needs.rebase.result == 'success' &&
+      (needs.release.result == 'success' ||
+      (needs.release.result == 'skipped' && needs.rebase.outputs.released == 'true'))
+    # GitHub-hosted by the owner's decision, 2026-12-05: «lo dejamos en GitHub y medimos si se pasa del mínimo»
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: espaciofuturo
+          sparse-checkout: scripts
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          bash scripts/ef-issue.sh close "EF Sync is green again ($(date -u +%F)): $RUN_URL"
