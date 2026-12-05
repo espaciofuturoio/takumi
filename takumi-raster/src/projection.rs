@@ -2,9 +2,9 @@
 
 use std::ops::Range;
 
-use tiny_skia::Pixmap;
-
-use crate::{Canvas, geometry::Point, projection_effect::ProjectionStage, style::Homography};
+use crate::{
+  Canvas, geometry::Point, pixmap::Pixmap, projection_effect::ProjectionStage, style::Homography,
+};
 
 /// Redraws the layer open on `canvas` through `stage`'s device homography.
 pub(crate) fn project_canvas(canvas: &mut Canvas, stage: ProjectionStage) {
@@ -18,7 +18,7 @@ pub(crate) fn project_canvas(canvas: &mut Canvas, stage: ProjectionStage) {
 /// Only the pixels the projected layer can reach are resampled.
 fn project_layer(layer: &mut Pixmap, origin: Point<i32>, projection: Homography) {
   let Some(inverse) = projection.invert() else {
-    layer.fill(tiny_skia::Color::TRANSPARENT);
+    layer.data_mut().fill(0);
     return;
   };
   let width = layer.width() as usize;
