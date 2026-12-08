@@ -8,6 +8,11 @@ on:
   schedule:
     - cron: "17 9 * * *"
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Rebase and report only: push nothing, cut no release (proves the runner without touching branches, tags or releases)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -20,8 +25,10 @@ concurrency:
 jobs:
   rebase:
     name: Rebase onto upstream
-    # GitHub-hosted by the owner's decision, 2026-12-05: «lo dejamos en GitHub y medimos si se pasa del mínimo»
-    runs-on: ubuntu-latest
+    # Hetzner by the owner's decision, 2026-12-08 (dev-playbook#299, «Sí a todo lo recomendado, avanza»; replaces the 2026-12-05 GitHub-hosted
+    # note). takumi is a PUBLIC fork, so no persistent runner exists: an EPHEMERAL JIT runner is minted on hel1 only for a job this workflow
+    # already queued (schedule or workflow_dispatch of this file, never a pull_request or a fork). FORK.md "Where EF Sync runs".
+    runs-on: [self-hosted, takumi-ef-sync]
     outputs:
       changed: ${{ steps.sync.outputs.changed }}
       sha: ${{ steps.sync.outputs.sha }}
@@ -39,11 +46,12 @@ jobs:
         id: sync
         env:
           CONFLICTS_FILE: ${{ runner.temp }}/conflicts.txt
+          PUSH_FLAG: ${{ inputs.dry_run != true && '--push' || '' }}
         run: |
           git config user.name "espaciofuturo-sync"
           git config user.email "dev@espaciofuturo.io"
           set +e
-          bash scripts/ef-sync.sh --push 2>&1 | tee "$RUNNER_TEMP/sync.log"
+          bash scripts/ef-sync.sh $PUSH_FLAG 2>&1 | tee "$RUNNER_TEMP/sync.log"
           status=${PIPESTATUS[0]}
           set -e
           echo "status=$status" >> "$GITHUB_OUTPUT"
@@ -84,7 +92,7 @@ jobs:
   release:
     name: Test and release
     needs: rebase
-    if: needs.rebase.outputs.changed == 'true'
+    if: needs.rebase.outputs.changed == 'true' && inputs.dry_run != true
     uses: ./.github/workflows/ef-release.yml
     with:
       ref: ${{ needs.rebase.outputs.sha }}
@@ -94,8 +102,10 @@ jobs:
     name: Report release failure
     needs: [rebase, release]
     if: failure() && needs.rebase.result == 'success'
-    # GitHub-hosted by the owner's decision, 2026-12-05: «lo dejamos en GitHub y medimos si se pasa del mínimo»
-    runs-on: ubuntu-latest
+    # Hetzner by the owner's decision, 2026-12-08 (dev-playbook#299, «Sí a todo lo recomendado, avanza»; replaces the 2026-12-05 GitHub-hosted
+    # note). takumi is a PUBLIC fork, so no persistent runner exists: an EPHEMERAL JIT runner is minted on hel1 only for a job this workflow
+    # already queued (schedule or workflow_dispatch of this file, never a pull_request or a fork). FORK.md "Where EF Sync runs".
+    runs-on: [self-hosted, takumi-ef-sync]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,11 +126,13 @@ jobs:
     name: Close the open issue
     needs: [rebase, release]
     if: >-
-      always() && needs.rebase.result == 'success' &&
+      always() && inputs.dry_run != true && needs.rebase.result == 'success' &&
       (needs.release.result == 'success' ||
       (needs.release.result == 'skipped' && needs.rebase.outputs.released == 'true'))
-    # GitHub-hosted by the owner's decision, 2026-12-05: «lo dejamos en GitHub y medimos si se pasa del mínimo»
-    runs-on: ubuntu-latest
+    # Hetzner by the owner's decision, 2026-12-08 (dev-playbook#299, «Sí a todo lo recomendado, avanza»; replaces the 2026-12-05 GitHub-hosted
+    # note). takumi is a PUBLIC fork, so no persistent runner exists: an EPHEMERAL JIT runner is minted on hel1 only for a job this workflow
+    # already queued (schedule or workflow_dispatch of this file, never a pull_request or a fork). FORK.md "Where EF Sync runs".
+    runs-on: [self-hosted, takumi-ef-sync]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

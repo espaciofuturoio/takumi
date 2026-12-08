@@ -177,6 +177,18 @@ git push origin upstream/master:master && git push --force-with-lease origin esp
 gh workflow run ef-release.yml -R espaciofuturoio/takumi -f ref=espaciofuturo
 ```
 
+### Where EF Sync runs
+
+EF Sync runs on **Hetzner** (owner, 2026-12-08), not on GitHub-hosted runners: its three jobs ask for `runs-on: [self-hosted, takumi-ef-sync]`.
+This fork is public, so there is **no persistent runner** (a listener with a label a fork PR can name in its own edited workflow would run
+that PR's code on our host). A tool in dev-playbook (`scripts/ci-box/oneshot-runner.py`, run from cron on the fleet host every 2 minutes)
+mints one JIT runner per job that is **already queued**, and only when its run is a `schedule` or `workflow_dispatch` of this file on this
+repository's own branch; the runner serves that one job, deregisters itself and its directory is deleted. A `pull_request` job that names
+the label stays queued. Keep **Settings → Actions → General → Fork pull request workflows → Require approval for all external contributors**.
+`EF Release`'s build matrix stays on GitHub-hosted runners.
+
+To prove the runner without touching branches, tags or releases, dispatch with `dry_run: true` (rebases and reports, pushes nothing, cuts no release).
+
 ### Sync token
 
 Pushing upstream commits that edit `.github/workflows/` needs a token with the `workflow` scope,
