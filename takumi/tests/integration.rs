@@ -2,6 +2,7 @@ mod test_utils;
 
 mod cascade_tests;
 mod counter_tests;
+mod ef_3d_beyond_viewport;
 mod filter_clips;
 mod fixtures;
 mod font_face_tests;
