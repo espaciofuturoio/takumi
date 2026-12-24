@@ -99,6 +99,15 @@ the lines the patches change in upstream-owned files; EF Sync logs it on every r
   goldens; against the previous ones they differ by 28, 62, 225 and 29 pixels of ~756 000
   (0 at 12 % fuzz), so they were regenerated, not edited. Tests: 3 100 passed, 0 failed, 1 ignored on hel2.
 
+### Projection layers reach past the viewport
+
+A projected element is painted flat into a layer, then resampled through its homography. The layer
+used to be cut to the viewport, so a box larger than the viewport and drawn smaller lost its edges,
+and a box outside the viewport that its transform brings in was not painted. `projection_placement`
+(`takumi-raster/src/projection.rs`) now sizes the layer as the viewport plus the flat region that
+projects into it, clamped to the element's bounds and to the pixmap budget (over the budget: the old
+region). Affine transforms do not go through it. Tests: `takumi/tests/ef_3d_beyond_viewport.rs`.
+
 ### 3D limits (by design, not bugs)
 
 - No `transform-style: preserve-3d`. Each element is flattened into its parent, as with

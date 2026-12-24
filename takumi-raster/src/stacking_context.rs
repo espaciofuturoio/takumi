@@ -13,7 +13,7 @@ use crate::{
   draw_debug_border, draw_table_box_shell,
   inline_drawing::draw_own_content,
   layout::tree::RenderNode,
-  projection::project_canvas,
+  projection::{project_canvas, projection_placement},
   style::{Affine, BlendMode, Filter, SizingContext, expand_filter_bounds},
   within_pixmap_pixel_budget,
 };
@@ -176,12 +176,10 @@ impl ScenePainter<'_, '_> {
     let viewport = canvas.viewport();
     let placement = effect
       .bounds
-      .and_then(|bounds| {
-        if effect.kind == EffectKind::Filter {
-          layer_placement(viewport, bounds, &context, paint.transform)
-        } else {
-          viewport.clamp_bounds(bounds, 2)
-        }
+      .and_then(|bounds| match effect.kind {
+        EffectKind::Filter => layer_placement(viewport, bounds, &context, paint.transform),
+        EffectKind::Projection(stage) => projection_placement(viewport, bounds, stage),
+        _ => viewport.clamp_bounds(bounds, 2),
       })
       .unwrap_or_else(|| viewport.placement());
     let mut count = 0;

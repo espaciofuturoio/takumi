@@ -3,8 +3,59 @@
 use std::ops::Range;
 
 use crate::{
-  Canvas, geometry::Point, pixmap::Pixmap, projection_effect::ProjectionStage, style::Homography,
+  Canvas, CanvasViewport,
+  geometry::{Placement, Point, Size},
+  pixmap::Pixmap,
+  projection_effect::ProjectionStage,
+  scene::SceneBounds,
+  style::Homography,
+  within_pixmap_pixel_budget,
 };
+
+/// Where the flat layer of `stage` sits: the part of its `bounds` that is in the viewport or that
+/// projects into it. A box larger than the viewport that is drawn smaller shows pixels which lie
+/// outside the viewport while flat; clipped to the viewport they would be missing. `None` when it
+/// covers nothing; a layer past the pixmap budget keeps to the viewport.
+pub(crate) fn projection_placement(
+  viewport: CanvasViewport,
+  bounds: SceneBounds,
+  stage: ProjectionStage,
+) -> Option<Placement> {
+  let screen = viewport.bounds();
+  // Unknown when a viewport corner has no flat point in front of the viewer: the whole box then.
+  let region = stage
+    .homography()
+    .invert()
+    .and_then(|inverse| {
+      inverse.map_bounds(
+        screen.left as f32,
+        screen.top as f32,
+        screen.right as f32,
+        screen.bottom as f32,
+      )
+    })
+    .map_or_else(
+      || screen.union(bounds),
+      |[left, top, right, bottom]| {
+        screen.union(SceneBounds::enclosing(
+          left - 1.0,
+          top - 1.0,
+          right + 1.0,
+          bottom + 1.0,
+        ))
+      },
+    );
+
+  CanvasViewport::covering(region)
+    .and_then(|clip| clip.clamp_bounds(bounds, 2))
+    .filter(|placement| {
+      within_pixmap_pixel_budget(Size {
+        width: placement.width,
+        height: placement.height,
+      })
+    })
+    .or_else(|| viewport.clamp_bounds(bounds, 2))
+}
 
 /// Redraws the layer open on `canvas` through `stage`'s device homography.
 pub(crate) fn project_canvas(canvas: &mut Canvas, stage: ProjectionStage) {
